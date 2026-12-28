@@ -26,6 +26,22 @@ exec :: proc(name: string, loc: runtime.Source_Code_Location, args: ..any) -> st
 	return send(strings.to_string(call))
 }
 
+// Sends an event, such as "@line_started\t12\n", on the calls pipe. A runner's
+// tracer sends its events here, so they stay in order with the calls. Events
+// wait in a buffer until the next call, flush or the end of the program.
+event :: proc "contextless" (text: string) {
+	if calls != nil {
+		libc.fwrite(raw_data(text), 1, len(text), calls)
+	}
+}
+
+// Sends the events in the buffer, before something that ends the program at once.
+flush :: proc "contextless" () {
+	if calls != nil {
+		libc.fflush(calls)
+	}
+}
+
 // Copies a reply's value, so that it lasts until the program ends.
 keep :: proc(value: string) -> string {
 	return strings.clone(value, runtime.heap_allocator())

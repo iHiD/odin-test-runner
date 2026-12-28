@@ -113,13 +113,14 @@ on_crash :: proc "c" (sig: posix.Signal) {
 send_error :: proc(sig: posix.Signal) {
 	raw := runtime_message()
 	line, column := 0, 0
-	type, message := "", ""
+	type, message, runtime_text := "", "", ""
 	// `path/main.odin(7:12) Index 7 is out of range 0..<3`
 	if open := strings.index(raw, ".odin("); open >= 0 {
 		if close := strings.index_byte(raw[open:], ')'); close >= 0 {
 			file := raw[:open + 5]
 			position := raw[open + 6:open + close]
 			message = strings.trim_space(raw[open + close + 1:])
+			runtime_text = message
 			if file == "main.odin" || strings.has_suffix(file, "/main.odin") {
 				if colon := strings.index_byte(position, ':'); colon >= 0 {
 					line = strconv.parse_int(position[:colon]) or_else 0
@@ -177,7 +178,15 @@ send_error :: proc(sig: posix.Signal) {
 		add("\tstart_column\t")
 		add_int(column)
 	}
-	if raw != "" {
+	// raw names main.odin with the column in the student's own file.
+	if line > 0 && column > 0 && runtime_text != "" {
+		add("\traw\tmain.odin(")
+		add_int(line)
+		add(":")
+		add_int(column)
+		add(") ")
+		add(runtime_text, true)
+	} else if raw != "" {
 		add("\traw\t")
 		add(raw, true)
 	}
