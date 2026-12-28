@@ -19,7 +19,8 @@ work_dir=$(mktemp -d)
 build_program() {
     program_dir=$(mktemp -d "${work_dir}/program.XXXXXX")
     cp -r "$1/." "${program_dir}"
-    bin/build-program.sh "${program_dir}" > "${work_dir}/build-output" 2>&1
+    # The build's events go to a file, which is read as the calls pipe would be.
+    INTEROP_CALLS="${work_dir}/build-events" bin/build-program.sh "${program_dir}" > "${work_dir}/build-output" 2>&1
     build_exit_code=$?
 }
 
@@ -35,8 +36,9 @@ run_program() {
     program=$!
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
+    # The replies pipe is opened for reading too, so its open doesn't wait for the program.
     (
-        exec 3< "${pipes_dir}/calls" 4> "${pipes_dir}/replies"
+        exec 3< "${pipes_dir}/calls" 4<> "${pipes_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
@@ -50,8 +52,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
-    wait "${caller}" 2> /dev/null
+    # The caller reads to the end of the calls pipe, which comes once the program has exited.
+    wait "${caller}"
 }
 
 check() {
@@ -76,12 +78,12 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors,program_started 0,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.structured_errors,program_started 0,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "does-not-compile: the compiler's error and exit code come back from the build"
@@ -93,6 +95,10 @@ grep -q -F "main.odin(4:" "${work_dir}/build-output" || {
     exit_code=1
 }
 
+echo "does-not-compile: the compile error is sent as an event"
+check "does-not-compile: event" "$(grep '^@error_raised' "${work_dir}/build-events")" \
+    "$(printf '@error_raised\tcompile\t4\t\tCannot convert '"'"'\"two\"'"'"' to '"'"'int'"'"' from '"'"'untyped string'"'"', got \"two\"\tfile\tmain.odin\tstart_column\t15\tend_column\t20\traw\tmain.odin(4:15) Error: Cannot convert '"'"'\"two\"'"'"' to '"'"'int'"'"' from '"'"'untyped string'"'"', got \"two\"')"
+
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
@@ -100,6 +106,27 @@ grep -q "Run bin/build-program.sh first" "${work_dir}/output" || {
     echo "does-not-compile: the output doesn't say that the program wasn't built"
     exit_code=1
 }
+
+echo "syntax-error: only the first syntax error is sent"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(grep '^@error_raised' "${work_dir}/build-events")" \
+    "$(printf '@error_raised\tsyntax\t8\t\tExpected an operand\tfile\tmain.odin\tstart_column\t1\traw\tmain.odin(8:1) Syntax Error: Expected an operand')"
+
+echo "runtime-error: the error is sent with its line, type and message"
+build_program program-tests/runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program 'ok\ttrue'
+diff "${work_dir}/received" program-tests/runtime-error/expected_calls.txt || exit_code=1
+grep -q -F "main.odin(7:15) Index 7 is out of range 0..<3" "${work_dir}/output" || {
+    echo "runtime-error: the runtime's message isn't in the error output"
+    exit_code=1
+}
+
+echo "runtime-error: error output still arrives when the caller ends the program"
+run_program 'done'
+check "runtime-error, done: output" "$(cat "${work_dir}/output")" "about to move"
+check "runtime-error, done: exit code" "${program_exit_code}" 0
 
 rm -r "${work_dir}"
 exit ${exit_code}
