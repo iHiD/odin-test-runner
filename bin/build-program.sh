@@ -9,6 +9,9 @@
 # Output:
 # The compiler's output, error output and exit code.
 # The built program is left in the folder as `program`.
+# If the program doesn't compile, each error is also sent on the calls pipe as
+# @error_raised. program/worlds_errors.odin joins the program, and sends a
+# run-time error on the calls pipe.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -19,11 +22,25 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors\n' > "${INTEROP_CALLS}"
 fi
+
+runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
 cd "$1" || exit 1
 
+# The handler for run-time errors joins the folder's `main` package. It needs nothing from the folder.
+cp "${runner_dir}/program/worlds_errors.odin" . || exit 1
+
 # The folder is one package, and the build also compiles the packages in it that the program imports.
 # -use-single-module builds one LLVM module for the whole program, as bin/run.sh does.
-exec odin build . -out:program -use-single-module
+odin build . -out:program -use-single-module
+exit_code=$?
+
+# A check with -json-errors gives the same errors as data. It runs only when the build has failed.
+if [ "${exit_code}" -ne 0 ] && [ -n "${INTEROP_CALLS:-}" ]; then
+    odin check . -json-errors 2>&1 > /dev/null \
+        | jq -r --arg dir "$(pwd -P)/" -f "${runner_dir}/bin/compile-errors.jq" >> "${INTEROP_CALLS}"
+fi
+
+exit "${exit_code}"

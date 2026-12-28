@@ -68,7 +68,25 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.structured_errors`, separated by tabs.
+
+### Structured errors
+
+Compile errors and run-time errors are also sent on the calls pipe as `@error_raised`.
+
+- If the build fails, `bin/build-program.sh` runs `odin check . -json-errors`, and `bin/compile-errors.jq` turns each error into `@error_raised` with its line, `file`, `start_column`, `end_column`, the message and `raw`.
+  Odin labels a syntax error as a warning whose message starts `Syntax Error: `.
+  Those have the kind `syntax`, and only the first is sent, because the rest follow from it.
+  Other errors have the kind `compile`, and other warnings are skipped.
+  The compiler's own output still goes to error output.
+- The build copies `program/worlds_errors.odin` into the folder, where it joins the `main` package.
+  Every run-time check in Odin writes one line, `path(line:column) message`, to error output and then traps.
+  The file's signal handler reads that line and sends `@error_raised` with the kind `runtime`, then lets the crash happen as before.
+  The type is `bounds_check`, `panic`, `assertion` or `type_assertion`, from the message.
+  A crash with no message, such as reading through a `nil` pointer, has the type `segmentation_fault`, `arithmetic_error` or `crash`, and no line.
+  The handler has its own stack, so a stack overflow is reported too.
+- `bin/run-program.sh` points the program's error output at a temporary file named in `WORLDS_STDERR`, so the handler can read the runtime's message.
+  When the program has ended, however it ended, the script copies the file to error output.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 
