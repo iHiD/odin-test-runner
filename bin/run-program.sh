@@ -25,7 +25,10 @@ fi
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\n' >&9
+    features='tests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines'
+    # bin/build-program.sh leaves the plain program when the traced copy doesn't build.
+    [ -e "$1/.worlds-trace/built" ] || features=${features/\\tprograms.executed_lines/}
+    printf "@launched\t${features}\n" >&9
 fi
 
 cd "$1" || exit 1

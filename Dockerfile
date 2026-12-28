@@ -29,4 +29,6 @@ ENV ODIN_CLANG_PATH=/opt/test-runner/bin/link.sh
 
 WORKDIR /opt/test-runner
 COPY . .
+# bin/build-program.sh runs the rewriter on each program it traces.
+RUN odin build program/rewriter -out:bin/worlds-rewrite -o:speed
 ENTRYPOINT ["/opt/test-runner/bin/run.sh"]
