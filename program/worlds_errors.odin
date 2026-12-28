@@ -23,7 +23,7 @@ signal_stack: [64 * 1024]u8
 @(private = "file")
 stderr_text: [16 * 1024]u8
 @(private = "file")
-event: [8 * 1024]u8
+event: [32 * 1024]u8
 @(private = "file")
 event_length: int
 
@@ -193,8 +193,13 @@ send_error :: proc(sig: posix.Signal) {
 	add("\n")
 	// The line tracer, when it is in the program, knows the frames. The innermost one is on the error's line.
 	when #defined(__worlds_frames) {
+		// Deep recursion can leave thousands of frames. The innermost ones and the outermost one are sent.
+		MAX_FRAMES :: 100
 		frames := __worlds_frames()
 		for i := len(frames) - 1; i >= 0; i -= 1 {
+			if i > 0 && len(frames) - i > MAX_FRAMES - 1 {
+				continue
+			}
 			add("@error_frame_added\t")
 			add_int(line if i == len(frames) - 1 && line > 0 else frames[i].line)
 			add("\tmain.odin\t")
