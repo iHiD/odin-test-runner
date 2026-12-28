@@ -68,7 +68,7 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout`, `programs.executed_lines` and `programs.stdout_per_line`, separated by tabs.
 
 ### Executed lines
 
@@ -86,7 +86,14 @@ The program then sends `@line_started` before each line of `main.odin` runs, and
 - A loop's condition and an `else if` report their line each time they are checked.
   A deferred statement reports its line when it runs.
 - After 10,000 lines the program sends `@lines_stopped` and carries on untraced.
-- If the copy doesn't build, the plain program is kept, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
+- If the copy doesn't build, the plain program is kept, and `bin/run-program.sh` leaves `programs.executed_lines` and `programs.stdout_per_line` out of `@launched`.
+
+### Stdout per line
+
+The traced copy also gets `program/worlds_stdout.odin`, which points `os.stdout` at a `File` of its own.
+`fmt`'s prints write to `os.stdout` once for each print, so each print is sent as `@stdout_written` with the line that the tracer says is running, in place of standard output.
+The tracer keeps each procedure's line, so `fmt.println(greet("bob"))` gets its own line after `greet` returns, and a deferred print gets the line of its `defer`.
+Writes that bypass `os.stdout`, such as `core:c/libc`'s `printf`, reach standard output with no line.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

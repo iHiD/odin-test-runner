@@ -1,0 +1,14 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines	programs.stdout_per_line
+program_started	0
+@line_started	13
+@variable_changed	6	name	"bob"
+@line_started	7
+@stdout_written	7	greeting\tbob\n
+@line_started	8
+@stdout_written	13	hi bob\n
+@line_started	14
+move	14
+@line_started	15
+@stdout_written	15	no newline
+@line_started	12
+@stdout_written	12	bye\n

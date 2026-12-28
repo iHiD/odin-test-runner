@@ -10,7 +10,8 @@
 # The compiler's output, error output and exit code.
 # The built program is left in the folder as `program`. If a traced copy of
 # main.odin builds, `program` is the traced build, which sends @line_started and
-# @variable_changed events (see program/rewriter and program/worlds_trace.odin).
+# @variable_changed events (see program/rewriter and program/worlds_trace.odin),
+# and sends each print as @stdout_written (see program/worlds_stdout.odin).
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -21,7 +22,7 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
 fi
 
 runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
@@ -44,7 +45,7 @@ fi
 # and the tracer added to the package. The copy's compile errors stay out of the
 # output, because they could describe the added calls. If the copy doesn't
 # build, the plain program is kept, and bin/run-program.sh doesn't announce
-# executed lines.
+# executed lines or stdout per line.
 trace_dir=.worlds-trace
 if [ -e "${trace_dir}" ]; then
     rm -r "${trace_dir}"
@@ -54,7 +55,7 @@ for entry in *; do
     [ "${entry}" = program ] || cp -R "${entry}" "${trace_dir}/"
 done
 if "${rewrite}" main.odin "${trace_dir}" 2>> "${trace_dir}/errors" \
-    && cp "${runner_dir}/program/worlds_trace.odin" "${trace_dir}/" \
+    && cp "${runner_dir}/program/worlds_trace.odin" "${runner_dir}/program/worlds_stdout.odin" "${trace_dir}/" \
     && (cd "${trace_dir}" && odin build . -out:program -use-single-module >> errors 2>&1); then
     mv "${trace_dir}/program" program
     touch "${trace_dir}/built"
