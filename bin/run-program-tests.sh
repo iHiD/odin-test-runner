@@ -102,6 +102,28 @@ run_program 'ok\ttrue'
 diff "${work_dir}/received" program-tests/prints/expected_calls.txt || exit_code=1
 check "prints: output" "$(cat "${work_dir}/output")" ""
 
+echo "warning: the compiler's warning names the student's own line and column, and the traced copy still runs"
+build_program program-tests/warning
+check "warning: build exit code" "${build_exit_code}" 0
+grep -q -F "/main.odin(9:2) Warning: step is deprecated" "${work_dir}/build-output" || {
+    echo "warning: the build's output has no warning for line 9, column 2"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+if grep -q -F ".worlds-trace" "${work_dir}/build-output"; then
+    echo "warning: the build's output describes the traced copy"
+    exit_code=1
+fi
+run_program 'ok\ttrue'
+head -n 1 "${work_dir}/received" | grep -q -F "$(printf '\tprograms.executed_lines')" || {
+    echo "warning: @launched doesn't announce executed lines"
+    exit_code=1
+}
+grep -q -F "$(printf '@line_started\t9')" "${work_dir}/received" || {
+    echo "warning: the program sent no @line_started for line 9"
+    exit_code=1
+}
+
 echo "untraced: a program whose traced copy doesn't build runs as it is"
 build_program program-tests/untraced
 check "untraced: build exit code" "${build_exit_code}" 0
@@ -117,6 +139,11 @@ grep -q -F "main.odin(4:" "${work_dir}/build-output" || {
     cat "${work_dir}/build-output"
     exit_code=1
 }
+
+if grep -q -F ".worlds-trace" "${work_dir}/build-output"; then
+    echo "does-not-compile: the build's output describes the traced copy"
+    exit_code=1
+fi
 
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'

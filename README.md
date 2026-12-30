@@ -72,7 +72,9 @@ The program's output, error output and exit code are its own.
 
 ### Executed lines
 
-After the plain build, `bin/build-program.sh` builds a traced copy of the folder in `.worlds-trace` and, if it builds, uses it as `program`.
+`bin/build-program.sh` first builds a traced copy of the folder in `.worlds-trace`, and if it builds, uses it as `program`.
+If the copy builds with no errors or warnings, the plain program is never built, so a program that builds takes one compile.
+Otherwise the script builds the plain program too, so the errors and warnings it prints describe the student's own lines and columns.
 The program then sends `@line_started` before each line of `main.odin` runs, and `@variable_changed` after each change to a variable.
 
 - `program/rewriter` reads `main.odin` with Odin's own parser (`core:odin/parser`) and adds calls on the line they belong to, so no line moves.
