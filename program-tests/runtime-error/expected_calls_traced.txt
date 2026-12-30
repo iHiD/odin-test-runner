@@ -1,0 +1,14 @@
+@launched	tests.results_per_test	tests.task_ids	programs.stdout	programs.executed_lines	programs.stdout_per_line	programs.structured_errors
+program_started	0
+@line_started	11
+@variable_changed	11	cells	{1, 2, 3}
+@line_started	12
+@line_started	13
+move	13
+@line_started	14
+@variable_changed	6	cells	{1, 2, 3}
+@variable_changed	6	index	7
+@line_started	7
+@error_raised	runtime	7	bounds_check	Index 7 is out of range 0..<3	file	main.odin	start_column	15	raw	main.odin(7:15) Index 7 is out of range 0..<3
+@error_frame_added	7	main.odin	pick
+@error_frame_added	14	main.odin	main

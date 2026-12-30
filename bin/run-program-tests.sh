@@ -19,7 +19,8 @@ work_dir=$(mktemp -d)
 build_program() {
     program_dir=$(mktemp -d "${work_dir}/program.XXXXXX")
     cp -r "$1/." "${program_dir}"
-    bin/build-program.sh "${program_dir}" > "${work_dir}/build-output" 2>&1
+    # The build's events go to a file, which is read as the calls pipe would be.
+    INTEROP_CALLS="${work_dir}/build-events" bin/build-program.sh "${program_dir}" > "${work_dir}/build-output" 2>&1
     build_exit_code=$?
 }
 
@@ -77,12 +78,12 @@ check "maze: output" "$(cat "${work_dir}/output")" ""
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.stdout_per_line,program_started 0,@line_started 7,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.stdout_per_line programs.structured_errors,program_started 0,@line_started 7,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.stdout_per_line,program_started 0,@line_started 7,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines programs.stdout_per_line programs.structured_errors,program_started 0,@line_started 7,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
 
 echo "lines: each line that runs, and each variable it changes"
@@ -128,7 +129,7 @@ echo "untraced: a program whose traced copy doesn't build runs as it is"
 build_program program-tests/untraced
 check "untraced: build exit code" "${build_exit_code}" 0
 run_program 'ok'
-check "untraced: features" "$(head -n 1 "${work_dir}/received")" "$(printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout')"
+check "untraced: features" "$(head -n 1 "${work_dir}/received")" "$(printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.structured_errors')"
 check "untraced: output" "$(cat "${work_dir}/output")" "plain"
 
 echo "does-not-compile: the compiler's error and exit code come back from the build"
@@ -145,6 +146,10 @@ if grep -q -F ".worlds-trace" "${work_dir}/build-output"; then
     exit_code=1
 fi
 
+echo "does-not-compile: the compile error is sent as an event"
+check "does-not-compile: event" "$(grep '^@error_raised' "${work_dir}/build-events")" \
+    "$(printf '@error_raised\tcompile\t4\t\tCannot convert '"'"'\"two\"'"'"' to '"'"'int'"'"' from '"'"'untyped string'"'"', got \"two\"\tfile\tmain.odin\tstart_column\t15\tend_column\t20\traw\tmain.odin(4:15) Error: Cannot convert '"'"'\"two\"'"'"' to '"'"'int'"'"' from '"'"'untyped string'"'"', got \"two\"')"
+
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'
 check "does-not-compile: exit code" "${program_exit_code}" 1
@@ -152,6 +157,27 @@ grep -q "Run bin/build-program.sh first" "${work_dir}/output" || {
     echo "does-not-compile: the output doesn't say that the program wasn't built"
     exit_code=1
 }
+
+echo "syntax-error: only the first syntax error is sent"
+build_program program-tests/syntax-error
+check "syntax-error: build exit code" "${build_exit_code}" 1
+check "syntax-error: events" "$(grep '^@error_raised' "${work_dir}/build-events")" \
+    "$(printf '@error_raised\tsyntax\t8\t\tExpected an operand\tfile\tmain.odin\tstart_column\t1\traw\tmain.odin(8:1) Syntax Error: Expected an operand')"
+
+echo "runtime-error: the error is sent with its line, type and message"
+build_program program-tests/runtime-error
+check "runtime-error: build exit code" "${build_exit_code}" 0
+run_program 'ok\ttrue'
+diff "${work_dir}/received" program-tests/runtime-error/expected_calls_traced.txt || exit_code=1
+grep -q -F "Index 7 is out of range 0..<3" "${work_dir}/output" || {
+    echo "runtime-error: the runtime's message isn't in the error output"
+    exit_code=1
+}
+
+echo "runtime-error: error output still arrives when the caller ends the program"
+run_program 'done'
+check "runtime-error, done: output" "$(cat "${work_dir}/output")" "about to move"
+check "runtime-error, done: exit code" "${program_exit_code}" 0
 
 rm -r "${work_dir}"
 exit ${exit_code}

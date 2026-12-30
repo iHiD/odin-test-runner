@@ -12,6 +12,9 @@
 # main.odin builds, `program` is the traced build, which sends @line_started and
 # @variable_changed events (see program/rewriter and program/worlds_trace.odin),
 # and sends each print as @stdout_written (see program/worlds_stdout.odin).
+# If the program doesn't compile, each error is also sent on the calls pipe as
+# @error_raised. program/worlds_errors.odin joins the program, and sends a
+# run-time error on the calls pipe.
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -22,12 +25,15 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\tprograms.structured_errors\n' > "${INTEROP_CALLS}"
 fi
 
 runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
 cd "$1" || exit 1
+
+# The handler for run-time errors joins the folder's `main` package. It needs nothing from the folder.
+cp "${runner_dir}/program/worlds_errors.odin" . || exit 1
 
 # The rewriter is built at image build. A checkout used outside the image
 # builds it the first time it is needed.
@@ -67,7 +73,17 @@ fi
 # bin/run-program.sh doesn't announce executed lines or stdout per line.
 # The folder is one package, and the build also compiles the packages in it that the program imports.
 # -use-single-module builds one LLVM module for the whole program, as bin/run.sh does.
-odin build . -out:program -use-single-module || exit $?
+odin build . -out:program -use-single-module
+exit_code=$?
+
+# A check with -json-errors gives the same errors as data. It runs only when the build has failed.
+if [ "${exit_code}" -ne 0 ]; then
+    if [ -n "${INTEROP_CALLS:-}" ]; then
+        odin check . -json-errors 2>&1 > /dev/null \
+            | jq -r --arg dir "$(pwd -P)/" -f "${runner_dir}/bin/compile-errors.jq" >> "${INTEROP_CALLS}"
+    fi
+    exit "${exit_code}"
+fi
 if [ "${traced}" = true ]; then
     mv "${trace_dir}/program" program
     touch "${trace_dir}/built"
