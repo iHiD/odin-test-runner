@@ -68,7 +68,27 @@ The caller sets `INTEROP_CALLS` and `INTEROP_REPLIES` to the paths of two named 
 The program inherits them, and its library uses them to send each call to the caller and read the reply.
 The program's output, error output and exit code are its own.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `tests.task_ids`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+### Executed lines
+
+`bin/build-program.sh` first builds a traced copy of the folder in `.worlds-trace`, and if it builds, uses it as `program`.
+If the copy builds with no errors or warnings, the plain program is never built, so a program that builds takes one compile.
+Otherwise the script builds the plain program too, so the errors and warnings it prints describe the student's own lines and columns.
+The program then sends `@line_started` before each line of `main.odin` runs, and `@variable_changed` after each change to a variable.
+
+- `program/rewriter` reads `main.odin` with Odin's own parser (`core:odin/parser`) and adds calls on the line they belong to, so no line moves.
+  The image builds it as `bin/worlds-rewrite`, and a checkout used outside the image builds it the first time.
+- `program/worlds_trace.odin` joins the copy's `main` package, so the added calls need no import.
+  It sends its events through the interop layer's `interop.event`, so they stay in order with the world calls.
+- A procedure's parameters are reported on its signature line.
+  After an assignment or a declaration the tracer reports the variable, and after a call it reports each variable passed as `&x`, because a call can't change a caller's local any other way.
+  A slice's elements changed inside a call aren't reported.
+- Values are shown as Odin writes them, with `%w`: `"bob"`, `Point{x = 1, y = 2}`, `{4, 5}`, `nil`.
+- A loop's condition and an `else if` report their line each time they are checked.
+  A deferred statement reports its line when it runs.
+- After 10,000 lines the program sends `@lines_stopped` and carries on untraced.
+- If the copy doesn't build, the plain program is kept, and `bin/run-program.sh` leaves `programs.executed_lines` out of `@launched`.
 
 `./bin/run-tests-in-docker.sh` also runs `bin/run-program-tests.sh`, which builds and runs the programs in `program-tests/` with a stand-in for the caller.
 

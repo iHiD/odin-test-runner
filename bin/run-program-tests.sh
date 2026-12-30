@@ -35,8 +35,9 @@ run_program() {
     program=$!
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
+    # The replies pipe is opened for reading too, so its open doesn't wait for the program.
     (
-        exec 3< "${pipes_dir}/calls" 4> "${pipes_dir}/replies"
+        exec 3< "${pipes_dir}/calls" 4<> "${pipes_dir}/replies"
         while IFS= read -r call <&3; do
             echo "${call}" >> "${work_dir}/received"
             case "${call}" in @*) continue ;; esac
@@ -50,8 +51,8 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
-    wait "${caller}" 2> /dev/null
+    # The caller reads to the end of the calls pipe, which comes once the program has exited.
+    wait "${caller}"
 }
 
 check() {
@@ -76,13 +77,52 @@ check "maze: output" "$(cat "${work_dir}/output")" "Finished"
 
 echo "maze: a failed call stops the program"
 run_program 'error\tYou walked into a wall'
-check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 7,"
+check "maze, failed call: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 7,move 7,"
 check "maze, failed call: exit code" "${program_exit_code}" 1
 
 echo "maze: a done reply ends the program"
 run_program 'done'
-check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout,program_started 0,move 7,"
+check "maze, done: calls" "$(tr '\n\t' ', ' < "${work_dir}/received")" "@launched tests.results_per_test tests.task_ids programs.stdout programs.executed_lines,program_started 0,@line_started 7,move 7,"
 check "maze, done: exit code" "${program_exit_code}" 0
+
+echo "lines: each line that runs, and each variable it changes"
+build_program program-tests/lines
+check "lines: build exit code" "${build_exit_code}" 0
+run_program 'ok\ttrue'
+lines=$(wc -l < program-tests/lines/expected_start.txt)
+head -n "${lines}" "${work_dir}/received" | diff - program-tests/lines/expected_start.txt || exit_code=1
+check "lines: the last event" "$(tail -n 1 "${work_dir}/received")" "$(printf '@lines_stopped\t17')"
+check "lines: lines sent" "$(grep -c '^@line_started' "${work_dir}/received")" 10000
+check "lines: exit code" "${program_exit_code}" 0
+
+echo "warning: the compiler's warning names the student's own line and column, and the traced copy still runs"
+build_program program-tests/warning
+check "warning: build exit code" "${build_exit_code}" 0
+grep -q -F "/main.odin(9:2) Warning: step is deprecated" "${work_dir}/build-output" || {
+    echo "warning: the build's output has no warning for line 9, column 2"
+    cat "${work_dir}/build-output"
+    exit_code=1
+}
+if grep -q -F ".worlds-trace" "${work_dir}/build-output"; then
+    echo "warning: the build's output describes the traced copy"
+    exit_code=1
+fi
+run_program 'ok\ttrue'
+head -n 1 "${work_dir}/received" | grep -q -F "$(printf '\tprograms.executed_lines')" || {
+    echo "warning: @launched doesn't announce executed lines"
+    exit_code=1
+}
+grep -q -F "$(printf '@line_started\t9')" "${work_dir}/received" || {
+    echo "warning: the program sent no @line_started for line 9"
+    exit_code=1
+}
+
+echo "untraced: a program whose traced copy doesn't build runs as it is"
+build_program program-tests/untraced
+check "untraced: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "untraced: features" "$(head -n 1 "${work_dir}/received")" "$(printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout')"
+check "untraced: output" "$(cat "${work_dir}/output")" "plain"
 
 echo "does-not-compile: the compiler's error and exit code come back from the build"
 build_program program-tests/does-not-compile
@@ -92,6 +132,11 @@ grep -q -F "main.odin(4:" "${work_dir}/build-output" || {
     cat "${work_dir}/build-output"
     exit_code=1
 }
+
+if grep -q -F ".worlds-trace" "${work_dir}/build-output"; then
+    echo "does-not-compile: the build's output describes the traced copy"
+    exit_code=1
+fi
 
 echo "does-not-compile: a program that wasn't built doesn't run"
 run_program 'ok'

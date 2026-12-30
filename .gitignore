@@ -1,2 +1,3 @@
 /tests/**/*/results.json
 /tests/**/*/tests.json
+/bin/worlds-rewrite
