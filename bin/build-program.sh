@@ -10,7 +10,8 @@
 # The compiler's output, error output and exit code.
 # The built program is left in the folder as `program`. If a traced copy of
 # main.odin builds, `program` is the traced build, which sends @line_started and
-# @variable_changed events (see program/rewriter and program/worlds_trace.odin).
+# @variable_changed events (see program/rewriter and program/worlds_trace.odin),
+# and sends each print as @stdout_written (see program/worlds_stdout.odin).
 
 # Example:
 # ./bin/build-program.sh path/to/program/folder/
@@ -21,7 +22,7 @@ if [ -z "$1" ]; then
 fi
 
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\ttests.task_ids\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line\n' > "${INTEROP_CALLS}"
 fi
 
 runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
@@ -50,7 +51,7 @@ for entry in *; do
 done
 traced=false
 if "${rewrite}" main.odin "${trace_dir}" 2>> "${trace_dir}/errors" \
-    && cp "${runner_dir}/program/worlds_trace.odin" "${trace_dir}/" \
+    && cp "${runner_dir}/program/worlds_trace.odin" "${runner_dir}/program/worlds_stdout.odin" "${trace_dir}/" \
     && (cd "${trace_dir}" && odin build . -out:program -use-single-module >> errors 2>&1); then
     traced=true
     if [ ! -s "${trace_dir}/errors" ]; then
@@ -63,7 +64,7 @@ fi
 # If the copy didn't build, or the compiler had something to say about it, the
 # plain program is built, so the errors and warnings describe the student's own
 # code. If the copy built, it is still the program, and if it didn't,
-# bin/run-program.sh doesn't announce executed lines.
+# bin/run-program.sh doesn't announce executed lines or stdout per line.
 # The folder is one package, and the build also compiles the packages in it that the program imports.
 # -use-single-module builds one LLVM module for the whole program, as bin/run.sh does.
 odin build . -out:program -use-single-module || exit $?
