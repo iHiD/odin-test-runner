@@ -28,11 +28,6 @@ runner_dir=$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")
 
 cd "$1" || exit 1
 
-# The folder is one package, and the build also compiles the packages in it that the program imports.
-# -use-single-module builds one LLVM module for the whole program, as bin/run.sh does.
-# The plain program is built first, so compile errors describe the student's own code.
-odin build . -out:program -use-single-module || exit $?
-
 # The rewriter is built at image build. A checkout used outside the image
 # builds it the first time it is needed.
 rewrite="${runner_dir}/bin/worlds-rewrite"
@@ -40,11 +35,11 @@ if [ ! -x "${rewrite}" ]; then
     odin build "${runner_dir}/program/rewriter" -out:"${rewrite}" > /dev/null 2>&1
 fi
 
-# Build a copy of the folder, with calls to the line tracer added to main.odin
-# and the tracer added to the package. The copy's compile errors stay out of the
-# output, because they could describe the added calls. If the copy doesn't
-# build, the plain program is kept, and bin/run-program.sh doesn't announce
-# executed lines.
+# The traced copy is built first: a folder with calls to the line tracer added
+# to main.odin and the tracer added to the package. If it builds with no output,
+# it is the program, and the plain program is never built. The copy's errors
+# and warnings stay out of the output, because they describe the copy's columns
+# and the added calls.
 trace_dir=.worlds-trace
 if [ -e "${trace_dir}" ]; then
     rm -r "${trace_dir}"
@@ -53,9 +48,26 @@ mkdir "${trace_dir}" || exit 1
 for entry in *; do
     [ "${entry}" = program ] || cp -R "${entry}" "${trace_dir}/"
 done
+traced=false
 if "${rewrite}" main.odin "${trace_dir}" 2>> "${trace_dir}/errors" \
     && cp "${runner_dir}/program/worlds_trace.odin" "${trace_dir}/" \
     && (cd "${trace_dir}" && odin build . -out:program -use-single-module >> errors 2>&1); then
+    traced=true
+    if [ ! -s "${trace_dir}/errors" ]; then
+        mv "${trace_dir}/program" program
+        touch "${trace_dir}/built"
+        exit 0
+    fi
+fi
+
+# If the copy didn't build, or the compiler had something to say about it, the
+# plain program is built, so the errors and warnings describe the student's own
+# code. If the copy built, it is still the program, and if it didn't,
+# bin/run-program.sh doesn't announce executed lines.
+# The folder is one package, and the build also compiles the packages in it that the program imports.
+# -use-single-module builds one LLVM module for the whole program, as bin/run.sh does.
+odin build . -out:program -use-single-module || exit $?
+if [ "${traced}" = true ]; then
     mv "${trace_dir}/program" program
     touch "${trace_dir}/built"
 fi
